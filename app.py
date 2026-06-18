@@ -989,7 +989,7 @@ Be specific and practical. If you cannot identify the meal clearly, say so hones
             _configure()
             with st.spinner("Analysing your meal..."):
                 model = genai.GenerativeModel(
-                    model_name="gemini-2.5-flash-lite",
+                    model_name="gemini-3.1-flash-lite",
                     system_instruction=SYSTEM,
                 )
                 image_part = {"mime_type": ext, "data": b64}
