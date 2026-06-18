@@ -9,7 +9,7 @@ from datetime import datetime
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="FitFuel AI – Workout & Diet Planner (Gemini)",
+    page_title="FitFuel – Workout & Diet Planner",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -220,7 +220,7 @@ for key in ["workout", "diet", "tips", "chat_history", "profile_complete"]:
 # ── Hero ──────────────────────────────────────────────────────────────────────
 st.markdown("""
 <div class="hero">
-  <h1>⚡ Fit<span style="color:#16A34A">Fuel</span> AI</h1>
+  <h1>⚡ Fit<span style="color:#16A34A">Fuel</span></h1>
   <p>Personalized workout routines &amp; meal plans — built around your body, budget, and culture.</p>
 </div>
 <div class="feat-strip">
@@ -365,7 +365,7 @@ st.markdown(f"""
 
 # ── Shared AI helpers ─────────────────────────────────────────────────────────
 SYSTEM = (
-    "You are FitFuel AI — an expert fitness coach and registered dietitian "
+    "You are FitFuel — an expert fitness coach and registered dietitian "
     "specialising in student health. You give warm, practical, science-backed "
     "advice that respects cultural food traditions and real-world budget constraints. "
     "Format responses with clear markdown: headers, tables, bullet lists. "
@@ -373,7 +373,7 @@ SYSTEM = (
 )
 
 SYSTEM = (
-    "You are FitFuel AI — an expert fitness coach and registered dietitian "
+    "You are FitFuel — an expert fitness coach and registered dietitian "
     "specialising in student health. You give warm, practical, science-backed "
     "advice that respects cultural food traditions and real-world budget constraints. "
     "Format responses with clear markdown: headers, tables, bullet lists. "
@@ -415,6 +415,7 @@ def simple_stream(placeholder, messages: list, system: str = SYSTEM) -> str:
         model_name="gemini-2.5-flash-lite",
         system_instruction=system,
     )
+
     # Convert OpenAI-style messages to Gemini history format
     history = []
     for m in messages[:-1]:
@@ -1007,7 +1008,7 @@ Be specific and practical. If you cannot identify the meal clearly, say so hones
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_chat:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>🧠 Plan Chat</h2></div>', unsafe_allow_html=True)
-    st.markdown('<div class="tip">Ask anything about your plan. The AI knows your full profile and remembers this conversation.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="tip">Ask anything about your plan. The app knows your full profile and remembers this conversation.</div>', unsafe_allow_html=True)
 
     plan_context = "\n\n---\n\n".join(filter(None, [
         f"WORKOUT PLAN:\n{st.session_state['workout']}" if st.session_state['workout'] else "",
@@ -1044,7 +1045,7 @@ with tab_chat:
     # Input row
     chat_col1, chat_col2 = st.columns([5, 1])
     with chat_col1:
-        user_msg = st.text_input("Message FitFuel AI…", key="chat_input", label_visibility="collapsed",
+        user_msg = st.text_input("Message FitFuel…", key="chat_input", label_visibility="collapsed",
                                   placeholder="Ask anything about your plan…")
     with chat_col2:
         send_btn = st.button("Send →", key="chat_send")
@@ -1232,6 +1233,6 @@ Keep recipes genuinely simple — hostel-kitchen level. No fancy equipment assum
 st.markdown("""
 <br><hr style="border-color:#2A2F3A;">
 <p style="text-align:center; color:#4B5563; font-size:.8rem; font-family:'Space Mono',monospace;">
-  FitFuel AI · Powered by Gemini · Not a substitute for medical advice
+  FitFuel · Powered by Gemini · Not a substitute for medical advice
 </p>
 """, unsafe_allow_html=True)
