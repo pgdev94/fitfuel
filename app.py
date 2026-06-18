@@ -54,32 +54,41 @@ html, body, [class*="css"] {
 .hero h1 span { color: var(--accent); }
 .hero p  { color: var(--text-dim); margin: 0; font-size: 1.05rem; }
 
-/* ── Feature strip ── */
-.feat-strip { display:flex; gap:.6rem; flex-wrap:wrap; margin-bottom:1.5rem; }
-.feat-badge {
-  background: #F0FDF4;
-  border: 1px solid #BBF7D0;
-  border-radius: 8px;
-  padding: .4rem .9rem;
+/* ── Feature strip: quiet inline list, not competing with the hero ── */
+.feat-strip {
+  display:flex; flex-wrap:wrap; align-items:center;
+  gap:.45rem .85rem;
+  margin: 0 0 1.75rem;
+  padding: 0 .1rem;
+  font-family: var(--mono);
   font-size: .78rem;
-  color: #166534;
-  font-family: var(--mono);
-  display:flex; align-items:center; gap:.4rem;
-}
-.feat-badge .dot { width:6px; height:6px; border-radius:50%; background:var(--accent); }
-
-/* ── Chips ── */
-.chips { display:flex; gap:.6rem; flex-wrap:wrap; margin-bottom:1.5rem; }
-.chip {
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: .3rem .9rem;
-  font-size: .82rem;
   color: var(--text-dim);
-  font-family: var(--mono);
 }
-.chip b { color: var(--accent); }
+.feat-strip .sep { color: var(--border); }
+
+/* ── Stat bar: one unified card with internal dividers instead of loose chips ── */
+.stat-bar {
+  display:flex; flex-wrap:wrap; align-items:stretch;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: .9rem 0;
+  margin-bottom: 1.75rem;
+}
+.stat {
+  flex: 1 1 0;
+  min-width: 112px;
+  padding: 0 1.4rem;
+  border-left: 1px solid var(--border);
+  display:flex; flex-direction:column; gap:.2rem; justify-content:center;
+}
+.stat:first-child { border-left: none; }
+.stat .k {
+  font-size:.68rem; color:var(--text-dim); text-transform:uppercase;
+  letter-spacing:.07em; font-family:var(--mono);
+}
+.stat .v { font-size:.95rem; font-weight:700; color:var(--text); line-height:1.3; }
+.stat .sub { font-size:.72rem; font-weight:600; color:var(--accent); }
 
 /* ── Section header ── */
 .sec-head { display:flex; align-items:center; gap:.75rem; margin:1.8rem 0 1rem; }
@@ -190,14 +199,17 @@ html, body, [class*="css"] {
 .stTabs [data-baseweb="tab-list"] {
   background: var(--surface2) !important;
   border-radius: 10px !important;
-  padding: .25rem !important;
-  gap: .25rem !important;
+  padding: .3rem !important;
+  gap: .2rem !important;
   border: 1px solid var(--border) !important;
+  flex-wrap: wrap !important;
 }
 .stTabs [data-baseweb="tab"] {
   border-radius: 8px !important;
   color: var(--text-dim) !important;
   font-weight: 500 !important;
+  font-size: .85rem !important;
+  padding: .55rem 1.05rem !important;
 }
 .stTabs [aria-selected="true"] {
   background: var(--accent) !important;
@@ -213,9 +225,34 @@ html, body, [class*="css"] {
 """, unsafe_allow_html=True)
 
 # ── Session state init ────────────────────────────────────────────────────────
-for key in ["workout", "diet", "tips", "chat_history", "profile_complete"]:
+_PLAN_KEYS = {"workout": "", "diet": "", "tips": "", "chat_history": [], "profile_complete": ""}
+for key, default in _PLAN_KEYS.items():
     if key not in st.session_state:
-        st.session_state[key] = [] if key == "chat_history" else ""
+        st.session_state[key] = default
+
+# Profile defaults — persisted across reruns within the session
+_PROFILE_DEFAULTS = {
+    "p_name": "",
+    "p_age": 20,
+    "p_gender": "Male",
+    "p_weight": 65.0,
+    "p_height": 165,
+    "p_goal": "Lose weight / reduce fat",
+    "p_fitness": "Beginner (little/no exercise)",
+    "p_days": 3,
+    "p_duration": "20–30 min",
+    "p_equipment": ["No equipment (bodyweight only)"],
+    "p_location": "Home",
+    "p_diet": "No restriction",
+    "p_cuisine": ["No preference"],
+    "p_budget": "Very tight (₹500–₹800/week)",
+    "p_allergies": "",
+    "p_health": ["None"],
+    "p_notes": "",
+}
+for key, default in _PROFILE_DEFAULTS.items():
+    if key not in st.session_state:
+        st.session_state[key] = default
 
 # ── Hero ──────────────────────────────────────────────────────────────────────
 st.markdown("""
@@ -224,31 +261,31 @@ st.markdown("""
   <p>Personalized workout routines &amp; meal plans — built around your body, budget, and culture.</p>
 </div>
 <div class="feat-strip">
-  <div class="feat-badge"><span class="dot"></span>📸 Snap &amp; Analyze</div>
-  <div class="feat-badge"><span class="dot"></span>🧠 Plan Chat</div>
-  <div class="feat-badge"><span class="dot"></span>📊 Progress Check-in</div>
-  <div class="feat-badge"><span class="dot"></span>🔄 Ingredient Swap</div>
-  <div class="feat-badge"><span class="dot"></span>⏱️ Quick Plan Mode</div>
+  <span>📸 Snap &amp; Analyze</span><span class="sep">·</span>
+  <span>💬 Plan Chat</span><span class="sep">·</span>
+  <span>📊 Progress Check-in</span><span class="sep">·</span>
+  <span>🔄 Ingredient Swap</span><span class="sep">·</span>
+  <span>⏱️ Quick Plan Mode</span>
 </div>
 """, unsafe_allow_html=True)
 
-# ── Sidebar – profile inputs ──────────────────────────────────────────────────
+# ── Sidebar – profile inputs (all keyed to session_state) ────────────────────
 with st.sidebar:
     st.markdown("## 👤 Your Profile")
 
-    name = st.text_input("Name", placeholder="e.g. Priya")
+    name = st.text_input("Name", placeholder="e.g. John", key="p_name")
 
     col1, col2 = st.columns(2)
     with col1:
-        age = st.number_input("Age", 14, 80, 20)
+        age = st.number_input("Age", 14, 80, key="p_age")
     with col2:
-        gender = st.selectbox("Gender", ["Male", "Female", "Non-binary / Prefer not to say"])
+        gender = st.selectbox("Gender", ["Male", "Female", "Non-binary / Prefer not to say"], key="p_gender")
 
     col3, col4 = st.columns(2)
     with col3:
-        weight = st.number_input("Weight (kg)", 30.0, 200.0, 65.0, step=0.5)
+        weight = st.number_input("Weight (kg)", 30.0, 200.0, step=0.5, key="p_weight")
     with col4:
-        height = st.number_input("Height (cm)", 120, 230, 165)
+        height = st.number_input("Height (cm)", 120, 230, key="p_height")
 
     st.markdown("---")
     st.markdown("## 🎯 Goals")
@@ -260,17 +297,17 @@ with st.sidebar:
         "Stay active & healthy",
         "Improve flexibility & mobility",
         "Manage stress & mental wellbeing",
-    ])
+    ], key="p_goal")
 
     fitness_level = st.selectbox("Current fitness level", [
         "Beginner (little/no exercise)",
         "Intermediate (exercise 2–3×/week)",
         "Active (exercise 4–5×/week)",
         "Advanced (daily training)",
-    ])
+    ], key="p_fitness")
 
-    days_per_week = st.slider("Workout days per week", 2, 7, 4)
-    session_duration = st.selectbox("Session duration", ["20–30 min", "30–45 min", "45–60 min", "60–90 min"])
+    days_per_week = st.slider("Workout days per week", 2, 7, key="p_days")
+    session_duration = st.selectbox("Session duration", ["20–30 min", "30–45 min", "45–60 min", "60–90 min"], key="p_duration")
 
     st.markdown("---")
     st.markdown("## 🏋️ Equipment & Space")
@@ -284,9 +321,9 @@ with st.sidebar:
         "Yoga mat",
         "Gym access (full)",
         "Cardio machine (treadmill/cycle)",
-    ], default=["No equipment (bodyweight only)", "Yoga mat"])
+    ], key="p_equipment")
 
-    location = st.selectbox("Workout location", ["Home", "Hostel / small room", "Outdoor (park)", "Gym"])
+    location = st.selectbox("Workout location", ["Home", "Hostel / small room", "Outdoor (park)", "Gym"], key="p_location")
 
     st.markdown("---")
     st.markdown("## 🍽️ Diet Preferences")
@@ -295,22 +332,22 @@ with st.sidebar:
         "No restriction", "Vegetarian", "Vegan", "Eggetarian",
         "Non-vegetarian", "Jain (no root vegetables)", "Halal",
         "Gluten-free", "Lactose-free",
-    ])
+    ], key="p_diet")
 
     cuisine = st.multiselect("Cultural / cuisine preference", [
         "North Indian", "South Indian", "Bengali", "Gujarati",
         "Maharashtrian", "Punjabi", "East Asian", "Mediterranean",
-        "Mexican / Latin", "Western / continental", "Middle Eastern",
-    ], default=["North Indian"])
+        "Mexican / Latin", "Western / continental", "Middle Eastern","No preference",
+    ], key="p_cuisine")
 
     budget = st.selectbox("Weekly food budget", [
         "Very tight (₹500–₹800/week)",
         "Budget (₹800–₹1500/week)",
         "Moderate (₹1500–₹2500/week)",
         "Comfortable (₹2500+/week)",
-    ])
+    ], key="p_budget")
 
-    allergies = st.text_input("Allergies / foods to avoid", placeholder="e.g. peanuts, dairy")
+    allergies = st.text_input("Allergies / foods to avoid", placeholder="e.g. peanuts, dairy", key="p_allergies")
 
     st.markdown("---")
     st.markdown("## 🩺 Health Notes")
@@ -319,10 +356,11 @@ with st.sidebar:
         "None", "Lower-back pain", "Knee issues", "Hypertension",
         "Diabetes (Type 2)", "PCOS / hormonal imbalance",
         "Anxiety / stress", "Asthma", "Thyroid condition",
-    ], default=["None"])
+    ], key="p_health")
 
-    extra_notes = st.text_area("Anything else AI should know?",
-        placeholder="e.g. hostel kitchen, irregular sleep, exam season…", height=80)
+    extra_notes = st.text_area("Anything else FitFuel should know?",
+        placeholder="e.g. hostel kitchen, irregular sleep, exam season…",
+        height=80, key="p_notes")
 
     st.markdown("---")
     generate_btn = st.button("⚡ Generate My Full Plan")
@@ -354,24 +392,16 @@ Notes      : {extra_notes or 'None'}
 
 # ── BMI chips ─────────────────────────────────────────────────────────────────
 st.markdown(f"""
-<div class="chips">
-  <div class="chip">BMI <b>{bmi:.1f}</b> — {bmi_label}</div>
-  <div class="chip">Goal <b>{primary_goal.split('/')[0].strip()}</b></div>
-  <div class="chip">Level <b>{fitness_level.split(' ')[0]}</b></div>
-  <div class="chip">Budget <b>{budget.split('(')[0].strip()}</b></div>
-  <div class="chip">Diet <b>{diet_type}</b></div>
+<div class="stat-bar">
+  <div class="stat"><span class="k">BMI</span><span class="v">{bmi:.1f}</span><span class="sub">{bmi_label}</span></div>
+  <div class="stat"><span class="k">Goal</span><span class="v">{primary_goal.split('/')[0].strip()}</span></div>
+  <div class="stat"><span class="k">Level</span><span class="v">{fitness_level.split(' ')[0]}</span></div>
+  <div class="stat"><span class="k">Budget</span><span class="v">{budget.split('(')[0].strip()}</span></div>
+  <div class="stat"><span class="k">Diet</span><span class="v">{diet_type}</span></div>
 </div>
 """, unsafe_allow_html=True)
 
 # ── Shared AI helpers ─────────────────────────────────────────────────────────
-SYSTEM = (
-    "You are FitFuel — an expert fitness coach and registered dietitian "
-    "specialising in student health. You give warm, practical, science-backed "
-    "advice that respects cultural food traditions and real-world budget constraints. "
-    "Format responses with clear markdown: headers, tables, bullet lists. "
-    "Be specific with exercises, foods, and quantities. Never give generic advice."
-)
-
 SYSTEM = (
     "You are FitFuel — an expert fitness coach and registered dietitian "
     "specialising in student health. You give warm, practical, science-backed "
@@ -386,7 +416,7 @@ def _configure():
 def stream_into(placeholder, prompt: str, system: str = SYSTEM) -> str:
     _configure()
     model = genai.GenerativeModel(
-        model_name="gemini-2.5-flash-lite",
+        model_name="gemini-3.1-flash-lite",
         system_instruction=system,
     )
     full = ""
@@ -412,10 +442,9 @@ def simple_stream(placeholder, messages: list, system: str = SYSTEM) -> str:
     """Multi-turn version for chat."""
     _configure()
     model = genai.GenerativeModel(
-        model_name="gemini-2.5-flash-lite",
+        model_name="gemini-3.1-flash-lite",
         system_instruction=system,
     )
-
     # Convert OpenAI-style messages to Gemini history format
     history = []
     for m in messages[:-1]:
@@ -445,7 +474,7 @@ def simple_stream(placeholder, messages: list, system: str = SYSTEM) -> str:
 def one_shot(prompt: str, max_tokens: int = 2000, system: str = SYSTEM) -> str:
     _configure()
     model = genai.GenerativeModel(
-        model_name="gemini-2.5-flash-lite",
+        model_name="gemini-3.1-flash-lite",
         system_instruction=system,
     )
     resp = model.generate_content(
@@ -552,15 +581,35 @@ Return ONLY a JSON object (no markdown fences, no explanation) with this exact s
 import json as _json
 
 def _parse_json(raw: str) -> dict | None:
-    """Strip markdown fences and parse JSON."""
     text = raw.strip()
-    # Remove ```json ... ``` or ``` ... ```
-    text = re.sub(r"^```[a-z]*\n?", "", text)
-    text = re.sub(r"\n?```$", "", text.strip())
+
+    # 1. Try parsing as-is first
     try:
         return _json.loads(text)
     except Exception:
-        return None
+        pass
+
+    # 2. Strip markdown fences — handles ```json\n, ```\n, with any whitespace
+    text = re.sub(r"^```[a-zA-Z]*\s*\n?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"\n?```\s*$", "", text.strip(), flags=re.MULTILINE)
+    text = text.strip()
+    try:
+        return _json.loads(text)
+    except Exception:
+        pass
+
+    # 3. Extract the first { ... } block (handles any leading/trailing prose)
+    match = re.search(r"\{[\s\S]*\}", text)
+    if match:
+        try:
+            return _json.loads(match.group())
+        except Exception:
+            pass
+
+    # 4. Show a debug expander so the user can see what went wrong
+    with st.expander("⚠️ Could not parse structured response — showing raw output", expanded=True):
+        st.code(raw[:3000], language="markdown")
+    return None
 
 
 def render_workout(raw: str):
@@ -759,7 +808,7 @@ def render_wellness(raw: str):
     # ── Stress & hydration ─────────────────────────────────────────────────────
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown("### 🧠 Stress Techniques")
+        st.markdown("### 🧘 Stress Techniques")
         for t in data.get("stress", []):
             with st.expander(f"**{t.get('technique','')}** · {t.get('duration','')}"):
                 st.write(t.get("how", ""))
@@ -825,7 +874,7 @@ tabs = st.tabs([
     "🌿 Wellness Tips",
     "⏱️ Quick Plan",
     "📸 Snap & Analyze",
-    "🧠 Plan Chat",
+    "💬 Plan Chat",
     "📊 Progress Check-in",
     "🔄 Ingredient Swap",
 ])
@@ -860,7 +909,7 @@ with tab_wellness:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>Wellness & Lifestyle Guide</h2></div>', unsafe_allow_html=True)
     st.markdown('<div class="tip">Sleep, recovery, hydration, and student-specific hacks.</div>', unsafe_allow_html=True)
     if generate_btn:
-        with st.spinner("Generating your wellness guide…"):
+        with st.spinner("Building your wellness guide…"):
             raw = one_shot(build_prompt("tips"), max_tokens=3000)
             st.session_state["tips"] = raw
         render_wellness(raw)
@@ -926,7 +975,7 @@ A repeating 3-day meal template (Day A / Day B / Day C) with:
 
 Keep the total response under 600 words. Practical, no fluff.
 """
-        with st.spinner("Generating your quick plan…"):
+        with st.spinner("Building your quick plan…"):
             ph = st.empty()
             stream_into(ph, quick_prompt)
 
@@ -935,7 +984,7 @@ Keep the total response under 600 words. Practical, no fluff.
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_snap:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>📸 Snap & Analyze</h2></div>', unsafe_allow_html=True)
-    st.markdown('<div class="tip">Upload a photo of any meal — AI estimates calories, macros, and tells you how it fits your plan.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="tip">Upload a photo of any meal — FitFuel estimates calories, macros, and tells you how it fits your plan.</div>', unsafe_allow_html=True)
 
     uploaded = st.file_uploader("Drop a meal photo here", type=["jpg", "jpeg", "png", "webp"], key="meal_photo")
 
@@ -1004,17 +1053,17 @@ Be specific and practical. If you cannot identify the meal clearly, say so hones
         st.markdown('<div class="tip">📷 Tip: works best with natural light, single plate, top-down angle.</div>', unsafe_allow_html=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 🧠  FEATURE 3 – PLAN CHAT
+# 💬  FEATURE 3 – PLAN CHAT
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_chat:
-    st.markdown('<div class="sec-head"><div class="bar"></div><h2>🧠 Plan Chat</h2></div>', unsafe_allow_html=True)
-    st.markdown('<div class="tip">Ask anything about your plan. The app knows your full profile and remembers this conversation.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sec-head"><div class="bar"></div><h2>💬 Plan Chat</h2></div>', unsafe_allow_html=True)
+    st.markdown('<div class="tip">Ask anything about your plan. FitFuel knows your full profile and remembers this conversation.</div>', unsafe_allow_html=True)
 
     plan_context = "\n\n---\n\n".join(filter(None, [
         f"WORKOUT PLAN:\n{st.session_state['workout']}" if st.session_state['workout'] else "",
         f"DIET PLAN:\n{st.session_state['diet']}" if st.session_state['diet'] else "",
         f"WELLNESS GUIDE:\n{st.session_state['tips']}" if st.session_state['tips'] else "",
-    ])) or "No plans generated yet — but I can still answer general fitness questions."
+    ])) or "No plans created yet — but I can still answer general fitness questions."
 
     chat_system = (
         SYSTEM + "\n\n"
@@ -1074,7 +1123,7 @@ with tab_chat:
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_progress:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>📊 Weekly Progress Check-in</h2></div>', unsafe_allow_html=True)
-    st.markdown('<div class="tip">Tell AI how your week went &mdash; it will adapt next week plan based on what worked.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="tip">Tell FitFuel how your week went &mdash; it will adapt next week plan based on what worked.</div>', unsafe_allow_html=True)
 
     c1, c2 = st.columns(2)
     with c1:
@@ -1111,7 +1160,7 @@ Other notes       : {prog_notes or 'None'}
 
 PREVIOUS PLANS
 ==============
-{st.session_state.get('workout', 'No workout plan generated yet.')}
+{st.session_state.get('workout', 'No workout plan created yet.')}
 
 TASK
 ====
@@ -1154,7 +1203,7 @@ Be honest, practical, and encouraging. Acknowledge what's working.
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_swap:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>🔄 Ingredient Swap</h2></div>', unsafe_allow_html=True)
-    st.markdown("<div class='tip'>Type what is actually in your kitchen &mdash; AI remixes your meal plan around what you have right now.</div>", unsafe_allow_html=True)
+    st.markdown("<div class='tip'>Type what is actually in your kitchen &mdash; FitFuel remixes your meal plan around what you have right now.</div>", unsafe_allow_html=True)
 
     swap_col1, swap_col2 = st.columns([3, 2])
 
@@ -1233,6 +1282,6 @@ Keep recipes genuinely simple — hostel-kitchen level. No fancy equipment assum
 st.markdown("""
 <br><hr style="border-color:#2A2F3A;">
 <p style="text-align:center; color:#4B5563; font-size:.8rem; font-family:'Space Mono',monospace;">
-  FitFuel · Powered by Gemini · Not a substitute for medical advice
+  FitFuel · Not a substitute for medical advice
 </p>
 """, unsafe_allow_html=True)
