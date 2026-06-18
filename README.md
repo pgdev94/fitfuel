@@ -70,5 +70,5 @@ Add `GEMINI_API_KEY` under **Advanced settings → Secrets** before deploying.
 ## Tech Stack
 
 - [Streamlit](https://streamlit.io)
-- [Google Gemini API](https://ai.google.dev) — `gemini-2.5-flash-lite`
+- [Google Gemini API](https://ai.google.dev) — `gemini-3.1-flash-lite`
 - Python 3.11+
