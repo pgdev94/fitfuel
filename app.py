@@ -5,7 +5,9 @@ import base64
 import json
 import re
 import os
+import io
 from datetime import datetime
+import matplotlib
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -221,6 +223,22 @@ html, body, [class*="css"] {
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
 ::-webkit-scrollbar-track { background: var(--surface2); }
+
+/* ── PDF download button ── */
+.stDownloadButton > button {
+  background: var(--surface) !important;
+  color: var(--accent) !important;
+  border: 1.5px solid var(--accent) !important;
+  font-size: .85rem !important;
+  padding: .45rem 1.3rem !important;
+  width: auto !important;
+  font-weight: 600 !important;
+  margin-top: .75rem !important;
+}
+.stDownloadButton > button:hover {
+  background: #F0FDF4 !important;
+  box-shadow: none !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -612,6 +630,354 @@ def _parse_json(raw: str) -> dict | None:
     return None
 
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PDF EXPORT
+# ══════════════════════════════════════════════════════════════════════════════
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.lib import colors as _rl_colors
+from reportlab.lib.styles import ParagraphStyle as _RLParagraphStyle
+from reportlab.platypus import (SimpleDocTemplate as _RLDoc, Paragraph as _RLP, Spacer as _RLSpacer,
+                                 Table as _RLTable, TableStyle as _RLTableStyle, KeepTogether as _RLKeep)
+from reportlab.pdfbase import pdfmetrics as _rl_pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont as _RLTTFont
+
+_DEJAVU_DIR = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf") + "/"
+_DEJAVU_REGISTERED = False
+try:
+    _rl_pdfmetrics.registerFont(_RLTTFont("DejaVu",            _DEJAVU_DIR + "DejaVuSans.ttf"))
+    _rl_pdfmetrics.registerFont(_RLTTFont("DejaVu-Bold",       _DEJAVU_DIR + "DejaVuSans-Bold.ttf"))
+    _rl_pdfmetrics.registerFont(_RLTTFont("DejaVu-Italic",     _DEJAVU_DIR + "DejaVuSans-Oblique.ttf"))
+    _rl_pdfmetrics.registerFont(_RLTTFont("DejaVu-BoldItalic", _DEJAVU_DIR + "DejaVuSans-BoldOblique.ttf"))
+    _rl_pdfmetrics.registerFontFamily("DejaVu",
+                 normal="DejaVu",
+                 bold="DejaVu-Bold",
+                 italic="DejaVu-Italic",
+                 boldItalic="DejaVu-BoldItalic")
+    _DEJAVU_REGISTERED = True
+except Exception as e:
+    st.warning(f"⚠️ DejaVu fonts not found — PDF export may fail. ({e})")
+
+_PDF_ACCENT       = _rl_colors.HexColor("#16A34A")
+_PDF_ACCENT_DK    = _rl_colors.HexColor("#166534")
+_PDF_TEXT         = _rl_colors.HexColor("#111827")
+_PDF_TEXT_DIM     = _rl_colors.HexColor("#6B7280")
+_PDF_LIGHT_BG     = _rl_colors.HexColor("#F0FDF4")
+_PDF_LIGHT_BORDER = _rl_colors.HexColor("#BBF7D0")
+_PDF_ROW_ALT      = _rl_colors.HexColor("#F9FAFB")
+_PDF_GRID         = _rl_colors.HexColor("#E5E7EB")
+_PDF_BLUE         = _rl_colors.HexColor("#0891B2")
+_PDF_ORANGE       = _rl_colors.HexColor("#C2410C")
+
+
+def _pdf_styles():
+    return {
+        "DocTitle": _RLParagraphStyle("DocTitle", fontName="DejaVu-Bold", fontSize=20,
+                                       textColor=_PDF_TEXT, spaceAfter=2, leading=24),
+        "DocSub": _RLParagraphStyle("DocSub", fontName="DejaVu", fontSize=10,
+                                     textColor=_PDF_TEXT_DIM, spaceAfter=0),
+        "H1": _RLParagraphStyle("H1", fontName="DejaVu-Bold", fontSize=14,
+                                 textColor=_PDF_ACCENT_DK, spaceBefore=14, spaceAfter=8),
+        "H2": _RLParagraphStyle("H2", fontName="DejaVu-Bold", fontSize=11.5,
+                                 textColor=_PDF_TEXT, spaceBefore=8, spaceAfter=4),
+        "Body": _RLParagraphStyle("Body", fontName="DejaVu", fontSize=9.5,
+                                   textColor=_PDF_TEXT, leading=14),
+        "BodyDim": _RLParagraphStyle("BodyDim", fontName="DejaVu", fontSize=9,
+                                      textColor=_PDF_TEXT_DIM, leading=13),
+        "Bullet": _RLParagraphStyle("Bullet", fontName="DejaVu", fontSize=9.5,
+                                     textColor=_PDF_TEXT, leading=14, leftIndent=10, spaceAfter=3),
+        "TableHead": _RLParagraphStyle("TableHead", fontName="DejaVu-Bold", fontSize=9,
+                                        textColor=_rl_colors.white, leading=12),
+        "TableCell": _RLParagraphStyle("TableCell", fontName="DejaVu", fontSize=9,
+                                        textColor=_PDF_TEXT, leading=12.5),
+        "TableCellBold": _RLParagraphStyle("TableCellBold", fontName="DejaVu-Bold", fontSize=9,
+                                            textColor=_PDF_TEXT, leading=12.5),
+    }
+
+
+def _pdf_footer(canvas, doc):
+    canvas.saveState()
+    canvas.setFont("DejaVu", 8)
+    canvas.setFillColor(_PDF_TEXT_DIM)
+    canvas.drawString(20 * mm, 12 * mm, "Generated by FitFuel")
+    canvas.drawRightString(190 * mm, 12 * mm, f"Page {doc.page}")
+    canvas.setStrokeColor(_PDF_LIGHT_BORDER)
+    canvas.setLineWidth(2)
+    canvas.line(20 * mm, 17 * mm, 190 * mm, 17 * mm)
+    canvas.restoreState()
+
+
+def _pdf_header_block(title, subtitle, profile, styles):
+    flow = [
+        _RLP('<font color="#16A34A">&#9654;</font> FitFuel', styles["DocTitle"]),
+        _RLP(title, _RLParagraphStyle("t2", fontName="DejaVu-Bold", fontSize=15,
+                                       textColor=_PDF_ACCENT_DK, spaceAfter=4, leading=19)),
+        _RLP(subtitle, styles["DocSub"]),
+        _RLSpacer(1, 10),
+    ]
+    rows = [
+        ["Name", profile.get("name") or "—", "Goal", profile.get("goal", "—")],
+        ["Age", str(profile.get("age", "—")), "Fitness Level", profile.get("fitness", "—")],
+        ["Weight", f'{profile.get("weight","—")} kg', "Diet Type", profile.get("diet", "—")],
+        ["Height", f'{profile.get("height","—")} cm', "Weekly Budget", profile.get("budget", "—")],
+        ["BMI", f'{profile.get("bmi","—")} ({profile.get("bmi_label","—")})', "Generated", profile.get("date", "—")],
+    ]
+    t = _RLTable(rows, colWidths=[28*mm, 57*mm, 32*mm, 53*mm])
+    t.setStyle(_RLTableStyle([
+        ("FONTNAME", (0, 0), (0, -1), "DejaVu-Bold"), ("FONTNAME", (2, 0), (2, -1), "DejaVu-Bold"),
+        ("FONTNAME", (1, 0), (1, -1), "DejaVu"),       ("FONTNAME", (3, 0), (3, -1), "DejaVu"),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("TEXTCOLOR", (0, 0), (0, -1), _PDF_ACCENT_DK), ("TEXTCOLOR", (2, 0), (2, -1), _PDF_ACCENT_DK),
+        ("TEXTCOLOR", (1, 0), (1, -1), _PDF_TEXT),      ("TEXTCOLOR", (3, 0), (3, -1), _PDF_TEXT),
+        ("BACKGROUND", (0, 0), (-1, -1), _PDF_LIGHT_BG),
+        ("BOX", (0, 0), (-1, -1), 0.75, _PDF_LIGHT_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, _PDF_LIGHT_BORDER),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    flow.append(t)
+    flow.append(_RLSpacer(1, 6))
+    return flow
+
+
+def _pdf_styled_table(header, rows, col_widths, styles, header_bg=None):
+    header_bg = header_bg or _PDF_ACCENT
+    data = [[_RLP(h, styles["TableHead"]) for h in header]]
+    for r in rows:
+        data.append([_RLP(str(c), styles["TableCell"]) for c in r])
+    t = _RLTable(data, colWidths=col_widths, repeatRows=1)
+    style = [
+        ("BACKGROUND", (0, 0), (-1, 0), header_bg),
+        ("GRID", (0, 0), (-1, -1), 0.5, _PDF_GRID),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+    ]
+    for i in range(1, len(data)):
+        if i % 2 == 0:
+            style.append(("BACKGROUND", (0, i), (-1, i), _PDF_ROW_ALT))
+    t.setStyle(_RLTableStyle(style))
+    return t
+
+
+def _pdf_bullets(items, styles, bullet_char="•"):
+    return [_RLP(f'<font color="#16A34A">{bullet_char}</font>&nbsp;&nbsp;{it}', styles["Bullet"]) for it in items]
+
+
+def _build_profile_dict():
+    """Snapshot the current sidebar profile values for use in PDF headers."""
+    try:
+        bmi_val = f"{bmi:.1f}"
+        bmi_lbl = bmi_label
+    except NameError:
+        bmi_val, bmi_lbl = "—", "—"
+    return {
+        "name": st.session_state.get("p_name", ""),
+        "age": st.session_state.get("p_age", "—"),
+        "weight": st.session_state.get("p_weight", "—"),
+        "height": st.session_state.get("p_height", "—"),
+        "bmi": bmi_val,
+        "bmi_label": bmi_lbl,
+        "goal": st.session_state.get("p_goal", "—"),
+        "fitness": st.session_state.get("p_fitness", "—"),
+        "diet": st.session_state.get("p_diet", "—"),
+        "budget": st.session_state.get("p_budget", "—"),
+        "date": datetime.now().strftime("%d %b %Y"),
+    }
+
+
+def build_workout_pdf(data: dict, profile: dict) -> bytes:
+    styles = _pdf_styles()
+    buf = io.BytesIO()
+    doc = _RLDoc(buf, pagesize=A4, topMargin=18*mm, bottomMargin=20*mm, leftMargin=20*mm, rightMargin=20*mm)
+    flow = _pdf_header_block("Weekly Workout Plan", "Your personalised training schedule", profile, styles)
+
+    schedule = data.get("schedule", [])
+    if schedule:
+        flow.append(_RLP("Weekly Schedule", styles["H1"]))
+        rows = [[d.get("day",""), d.get("focus",""), d.get("duration",""), d.get("intensity","")] for d in schedule]
+        flow.append(_pdf_styled_table(["Day", "Focus", "Duration", "Intensity"], rows,
+                                       [25*mm, 65*mm, 30*mm, 50*mm], styles))
+
+    days = data.get("days", [])
+    if days:
+        flow.append(_RLP("Workout Details", styles["H1"]))
+        for d in days:
+            block = [_RLP(f'{d.get("day","")} — {d.get("focus","")}', styles["H2"])]
+            if d.get("warmup"):
+                block.append(_RLP("Warm-up", styles["TableCellBold"]))
+                block += _pdf_bullets(d["warmup"], styles)
+            exercises = d.get("exercises", [])
+            if exercises:
+                block.append(_RLSpacer(1, 3))
+                ex_rows = [[e.get("name",""), e.get("sets","-"), e.get("reps","-"), e.get("rest","-")] for e in exercises]
+                block.append(_pdf_styled_table(["Exercise", "Sets", "Reps", "Rest"], ex_rows,
+                                                [80*mm, 25*mm, 25*mm, 40*mm], styles, header_bg=_PDF_BLUE))
+                tips = [e.get("tip") for e in exercises if e.get("tip")]
+                if tips:
+                    block.append(_RLSpacer(1, 3))
+                    for tip in tips:
+                        block.append(_RLP(f'<i>Tip: {tip}</i>', styles["BodyDim"]))
+            if d.get("cooldown"):
+                block.append(_RLSpacer(1, 3))
+                block.append(_RLP("Cool-down", styles["TableCellBold"]))
+                block += _pdf_bullets(d["cooldown"], styles)
+            block.append(_RLSpacer(1, 8))
+            flow.append(_RLKeep(block))
+
+    prog = data.get("progression", [])
+    if prog:
+        flow.append(_RLP("4-Week Progression", styles["H1"]))
+        rows = [[p.get("week",""), p.get("focus",""), p.get("details","")] for p in prog]
+        flow.append(_pdf_styled_table(["Week", "Focus", "Details"], rows, [25*mm, 45*mm, 100*mm], styles))
+
+    if data.get("safety_tips"):
+        flow.append(_RLP("Safety & Modifications", styles["H1"]))
+        flow += _pdf_bullets(data["safety_tips"], styles)
+    if data.get("student_tips"):
+        flow.append(_RLP("Student Tips", styles["H1"]))
+        flow += _pdf_bullets(data["student_tips"], styles)
+
+    doc.build(flow, onFirstPage=_pdf_footer, onLaterPages=_pdf_footer)
+    return buf.getvalue()
+
+
+def build_diet_pdf(data: dict, profile: dict) -> bytes:
+    styles = _pdf_styles()
+    buf = io.BytesIO()
+    doc = _RLDoc(buf, pagesize=A4, topMargin=18*mm, bottomMargin=20*mm, leftMargin=20*mm, rightMargin=20*mm)
+    flow = _pdf_header_block("7-Day Meal Plan", "Culturally relevant, budget-aware nutrition", profile, styles)
+
+    macros = data.get("macros", {})
+    if macros:
+        flow.append(_RLP("Daily Targets", styles["H1"]))
+        rows = [[f'{macros.get("calories","—")} kcal', f'{macros.get("protein","—")} g',
+                 f'{macros.get("carbs","—")} g', f'{macros.get("fats","—")} g']]
+        flow.append(_pdf_styled_table(["Calories", "Protein", "Carbs", "Fats"], rows,
+                                       [45*mm, 45*mm, 45*mm, 35*mm], styles))
+        if macros.get("rationale"):
+            flow.append(_RLSpacer(1, 4))
+            flow.append(_RLP(macros["rationale"], styles["BodyDim"]))
+
+    days = data.get("days", [])
+    if days:
+        flow.append(_RLP("7-Day Meal Plan", styles["H1"]))
+        for d in days:
+            block = [_RLP(f'{d.get("day","")} — ~{d.get("total_calories","")} kcal · '
+                          f'{d.get("total_protein","")}g protein', styles["H2"])]
+            meals = d.get("meals", [])
+            if meals:
+                rows = [[m.get("meal",""), m.get("items",""), f'{m.get("calories","—")}',
+                         f'{m.get("protein","—")}g'] for m in meals]
+                block.append(_pdf_styled_table(["Meal", "Items", "Cal", "Protein"], rows,
+                                                [28*mm, 92*mm, 20*mm, 30*mm], styles, header_bg=_PDF_BLUE))
+            block.append(_RLSpacer(1, 8))
+            flow.append(_RLKeep(block))
+
+    grocery = data.get("grocery", [])
+    if grocery:
+        flow.append(_RLP("Weekly Grocery List", styles["H1"]))
+        for cat in grocery:
+            flow.append(_RLP(cat.get("category",""), styles["H2"]))
+            rows = [[it.get("name",""), it.get("cost","")] for it in cat.get("items", [])]
+            flow.append(_pdf_styled_table(["Item", "Cost"], rows, [120*mm, 50*mm], styles, header_bg=_PDF_ORANGE))
+            flow.append(_RLSpacer(1, 6))
+
+    if data.get("prep_tips"):
+        flow.append(_RLP("Prep Tips", styles["H1"]))
+        flow += _pdf_bullets(data["prep_tips"], styles)
+    if data.get("supplements"):
+        flow.append(_RLP("Supplements", styles["H1"]))
+        flow += _pdf_bullets(data["supplements"], styles)
+    if data.get("performance_foods"):
+        flow.append(_RLP("Performance Foods", styles["H1"]))
+        rows = [[pf.get("food",""), pf.get("timing",""), pf.get("reason","")] for pf in data["performance_foods"]]
+        flow.append(_pdf_styled_table(["Food", "Timing", "Reason"], rows, [40*mm, 30*mm, 100*mm], styles,
+                                       header_bg=_PDF_ORANGE))
+
+    doc.build(flow, onFirstPage=_pdf_footer, onLaterPages=_pdf_footer)
+    return buf.getvalue()
+
+
+def build_wellness_pdf(data: dict, profile: dict) -> bytes:
+    styles = _pdf_styles()
+    buf = io.BytesIO()
+    doc = _RLDoc(buf, pagesize=A4, topMargin=18*mm, bottomMargin=20*mm, leftMargin=20*mm, rightMargin=20*mm)
+    flow = _pdf_header_block("Wellness & Lifestyle Guide", "Sleep, recovery, hydration & student hacks", profile, styles)
+
+    sleep = data.get("sleep", {})
+    if sleep:
+        flow.append(_RLP("Sleep", styles["H1"]))
+        flow.append(_RLP(f'Target: {sleep.get("target_hours","7-8")} hours/night', styles["TableCellBold"]))
+        if sleep.get("bedtime_routine"):
+            flow.append(_RLP(sleep["bedtime_routine"], styles["BodyDim"]))
+        if sleep.get("tips"):
+            flow.append(_RLSpacer(1, 3))
+            flow += _pdf_bullets(sleep["tips"], styles)
+
+    stress = data.get("stress", [])
+    if stress:
+        flow.append(_RLP("Stress Techniques", styles["H1"]))
+        rows = [[t.get("technique",""), t.get("duration",""), t.get("how","")] for t in stress]
+        flow.append(_pdf_styled_table(["Technique", "Duration", "How"], rows, [35*mm, 25*mm, 110*mm], styles))
+
+    hydration = data.get("hydration", {})
+    if hydration:
+        flow.append(_RLP("Hydration", styles["H1"]))
+        flow.append(_RLP(f'Daily target: {hydration.get("daily_target","2L")}', styles["TableCellBold"]))
+        if hydration.get("schedule"):
+            flow.append(_RLSpacer(1, 3))
+            flow.append(_RLP("Schedule", styles["TableCellBold"]))
+            flow += _pdf_bullets(hydration["schedule"], styles)
+        if hydration.get("tips"):
+            flow += _pdf_bullets(hydration["tips"], styles)
+
+    tracking = data.get("tracking", [])
+    if tracking:
+        flow.append(_RLP("Tracking Tools", styles["H1"]))
+        rows = [[t.get("tool",""), t.get("what",""), t.get("why","")] for t in tracking]
+        flow.append(_pdf_styled_table(["Tool", "What", "Why"], rows, [35*mm, 55*mm, 80*mm], styles))
+
+    if data.get("recovery"):
+        flow.append(_RLP("Recovery", styles["H1"]))
+        flow += _pdf_bullets(data["recovery"], styles)
+
+    hacks = data.get("student_hacks", [])
+    if hacks:
+        flow.append(_RLP("Student-Specific Hacks", styles["H1"]))
+        for h in hacks:
+            flow.append(_RLP(f'<b>{h.get("hack","")}</b> — {h.get("detail","")}', styles["Body"]))
+            flow.append(_RLSpacer(1, 3))
+
+    checklist = data.get("checklist", [])
+    if checklist:
+        flow.append(_RLP("30-Day Checklist", styles["H1"]))
+        for week in checklist:
+            flow.append(_RLP(week.get("week",""), styles["H2"]))
+            flow += _pdf_bullets(week.get("tasks", []), styles, bullet_char="\u2610")
+
+    doc.build(flow, onFirstPage=_pdf_footer, onLaterPages=_pdf_footer)
+    return buf.getvalue()
+
+
+def _pdf_download_button(label, build_fn, raw_data_key, file_name, button_key):
+    """Render a PDF download button for a generated plan, if available."""
+    raw = st.session_state.get(raw_data_key, "")
+    if not raw:
+        return
+    parsed = _parse_json(raw)
+    if not parsed:
+        return
+    try:
+        pdf_bytes = build_fn(parsed, _build_profile_dict())
+    except Exception as e:
+        st.caption(f"⚠️ Could not generate PDF: {e}")
+        return
+    st.download_button(label, data=pdf_bytes, file_name=file_name,
+                        mime="application/pdf", key=button_key)
+
+
 def render_workout(raw: str):
     data = _parse_json(raw)
     if not data:
@@ -884,13 +1250,15 @@ tab_workout, tab_diet, tab_wellness, tab_quick, tab_snap, tab_chat, tab_progress
 with tab_workout:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>Your Weekly Workout Plan</h2></div>', unsafe_allow_html=True)
     st.markdown('<div class="tip">Fill in your profile on the left, then click <strong>⚡ Generate My Full Plan</strong>.</div>', unsafe_allow_html=True)
-    if generate_btn:
-        with st.spinner("Building your workout plan…"):
-            raw = one_shot(build_prompt("workout"), max_tokens=4000)
-            st.session_state["workout"] = raw
-        render_workout(raw)
-    elif st.session_state["workout"]:
+    if generate_btn or (not st.session_state["workout"]):
+        if generate_btn:
+            with st.spinner("Building your workout plan…"):
+                raw = one_shot(build_prompt("workout"), max_tokens=4000)
+                st.session_state["workout"] = raw
+    if st.session_state["workout"]:
         render_workout(st.session_state["workout"])
+    _pdf_download_button("📄 Download Workout Plan (PDF)", build_workout_pdf, "workout",
+                          "FitFuel_Workout_Plan.pdf", "dl_pdf_workout")
 
 # ── Tab 2 – Diet ──────────────────────────────────────────────────────────────
 with tab_diet:
@@ -900,9 +1268,10 @@ with tab_diet:
         with st.spinner("Building your 7-day meal plan…"):
             raw = one_shot(build_prompt("diet"), max_tokens=4000)
             st.session_state["diet"] = raw
-        render_diet(raw)
-    elif st.session_state["diet"]:
+    if st.session_state["diet"]:
         render_diet(st.session_state["diet"])
+    _pdf_download_button("📄 Download Meal Plan (PDF)", build_diet_pdf, "diet",
+                          "FitFuel_Meal_Plan.pdf", "dl_pdf_diet")
 
 # ── Tab 3 – Wellness ──────────────────────────────────────────────────────────
 with tab_wellness:
@@ -912,9 +1281,10 @@ with tab_wellness:
         with st.spinner("Building your wellness guide…"):
             raw = one_shot(build_prompt("tips"), max_tokens=3000)
             st.session_state["tips"] = raw
-        render_wellness(raw)
-    elif st.session_state["tips"]:
+    if st.session_state["tips"]:
         render_wellness(st.session_state["tips"])
+    _pdf_download_button("📄 Download Wellness Guide (PDF)", build_wellness_pdf, "tips",
+                          "FitFuel_Wellness_Guide.pdf", "dl_pdf_wellness")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # ⏱️  FEATURE 1 – QUICK PLAN MODE
