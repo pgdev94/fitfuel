@@ -1246,15 +1246,35 @@ tabs = st.tabs([
 ])
 tab_workout, tab_diet, tab_wellness, tab_quick, tab_snap, tab_chat, tab_progress, tab_swap = tabs
 
+# ── Generation state flags ─────────────────────────────────────────────────────
+if "gen_pending" not in st.session_state:
+    st.session_state["gen_pending"] = []   # queue of plans still to generate
+
+if generate_btn:
+    st.session_state["gen_pending"] = ["workout", "diet", "tips"]
+    st.session_state["workout"] = ""
+    st.session_state["diet"]    = ""
+    st.session_state["tips"]    = ""
+
+# Process one pending item per rerun
+if st.session_state["gen_pending"]:
+    next_plan = st.session_state["gen_pending"][0]
+    plan_labels = {"workout": "workout plan", "diet": "7-day meal plan", "tips": "wellness guide"}
+    with st.spinner(f"Building your {plan_labels[next_plan]}… ({4 - len(st.session_state['gen_pending'])}/3 done)"):
+        if next_plan == "workout":
+            raw = one_shot(build_prompt("workout"), max_tokens=4000)
+        elif next_plan == "diet":
+            raw = one_shot(build_prompt("diet"), max_tokens=4000)
+        else:
+            raw = one_shot(build_prompt("tips"), max_tokens=3000)
+        st.session_state[next_plan] = raw
+        st.session_state["gen_pending"].pop(0)
+    st.rerun()  # immediately trigger next rerun to process the next item
+
 # ── Tab 1 – Workout ───────────────────────────────────────────────────────────
 with tab_workout:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>Your Weekly Workout Plan</h2></div>', unsafe_allow_html=True)
     st.markdown('<div class="tip">Fill in your profile on the left, then click <strong>⚡ Generate My Full Plan</strong>.</div>', unsafe_allow_html=True)
-    if generate_btn or (not st.session_state["workout"]):
-        if generate_btn:
-            with st.spinner("Building your workout plan…"):
-                raw = one_shot(build_prompt("workout"), max_tokens=4000)
-                st.session_state["workout"] = raw
     if st.session_state["workout"]:
         render_workout(st.session_state["workout"])
     _pdf_download_button("📄 Download Workout Plan (PDF)", build_workout_pdf, "workout",
@@ -1264,10 +1284,6 @@ with tab_workout:
 with tab_diet:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>Your Personalised Meal Plan</h2></div>', unsafe_allow_html=True)
     st.markdown('<div class="tip">Tailored to your cuisine, budget, and dietary needs.</div>', unsafe_allow_html=True)
-    if generate_btn:
-        with st.spinner("Building your 7-day meal plan…"):
-            raw = one_shot(build_prompt("diet"), max_tokens=4000)
-            st.session_state["diet"] = raw
     if st.session_state["diet"]:
         render_diet(st.session_state["diet"])
     _pdf_download_button("📄 Download Meal Plan (PDF)", build_diet_pdf, "diet",
@@ -1277,10 +1293,6 @@ with tab_diet:
 with tab_wellness:
     st.markdown('<div class="sec-head"><div class="bar"></div><h2>Wellness & Lifestyle Guide</h2></div>', unsafe_allow_html=True)
     st.markdown('<div class="tip">Sleep, recovery, hydration, and student-specific hacks.</div>', unsafe_allow_html=True)
-    if generate_btn:
-        with st.spinner("Building your wellness guide…"):
-            raw = one_shot(build_prompt("tips"), max_tokens=3000)
-            st.session_state["tips"] = raw
     if st.session_state["tips"]:
         render_wellness(st.session_state["tips"])
     _pdf_download_button("📄 Download Wellness Guide (PDF)", build_wellness_pdf, "tips",
